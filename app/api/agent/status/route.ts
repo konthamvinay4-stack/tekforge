@@ -3,7 +3,8 @@ import { requireUser } from "@/lib/auth/require-user";
 
 export async function GET(request: Request) {
   const auth = await requireUser();
-  if (auth.response || !auth.user) return auth.response;
+  if (auth.response) return auth.response;
+  if (!auth.user) return NextResponse.json({ error: "Authentication required." }, { status: 401 });
   const clusterId = new URL(request.url).searchParams.get("clusterId");
   if (!clusterId) return NextResponse.json({ error: "clusterId is required." }, { status: 400 });
   const { data, error } = await auth.supabase.from("agent_clusters")

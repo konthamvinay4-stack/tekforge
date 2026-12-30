@@ -11,6 +11,7 @@ export async function POST(request: Request) {
   const lines = [
     "apiVersion: v1", "kind: Namespace", "metadata:", "  name: tekforge-system", "---",
     "apiVersion: v1", "kind: ServiceAccount", "metadata:", "  name: tekforge-agent", "  namespace: tekforge-system", "---",
+    "apiVersion: v1", "kind: Secret", "metadata:", "  name: tekforge-agent-credentials", "  namespace: tekforge-system", "type: Opaque", "stringData:", "  token: " + token, "---",
     "apiVersion: rbac.authorization.k8s.io/v1", "kind: ClusterRole", "metadata:", "  name: tekforge-agent-read", "rules:",
     "- apiGroups: [\"\"]", "  resources: [\"nodes\", \"namespaces\", \"pods\", \"services\", \"events\"]", "  verbs: [\"get\", \"list\", \"watch\"]",
     "- apiGroups: [\"apps\"]", "  resources: [\"deployments\", \"replicasets\", \"statefulsets\", \"daemonsets\"]", "  verbs: [\"get\", \"list\", \"watch\"]",
@@ -23,7 +24,7 @@ export async function POST(request: Request) {
     "        image: " + image, "        imagePullPolicy: IfNotPresent", "        env:",
     "        - name: TEKFORGE_CONTROL_PLANE_URL", "          value: " + JSON.stringify(controlPlane),
     "        - name: TEKFORGE_CLUSTER_ID", "          value: " + JSON.stringify(agent.cluster.id),
-    "        - name: TEKFORGE_AGENT_TOKEN", "          value: " + JSON.stringify(token),
+    "        - name: TEKFORGE_AGENT_TOKEN", "          valueFrom:", "            secretKeyRef:", "              name: tekforge-agent-credentials", "              key: token",
     "        - name: TEKFORGE_HEARTBEAT_INTERVAL_MS", "          value: \"15000\"",
     "        - name: TEKFORGE_EXECUTION_NAMESPACE", "          value: \"tekforge\"",
     "        securityContext:", "          allowPrivilegeEscalation: false", "          readOnlyRootFilesystem: true", "          runAsNonRoot: true", "          runAsUser: 1000", "          runAsGroup: 1000", "          capabilities:", "            drop: [\"ALL\"]"

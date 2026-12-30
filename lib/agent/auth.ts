@@ -13,5 +13,5 @@ export async function authenticateAgent(request: Request) {
     .select("id,name,provider,owner_id").eq("id", credential.cluster_id).maybeSingle();
   if (clusterError || !cluster) return null;
   await admin.from("agent_tokens").update({ last_used_at: new Date().toISOString() }).eq("id", credential.id);
-  return { admin, credential, cluster };
+  return { admin, credential, cluster, tokenHash };
 }

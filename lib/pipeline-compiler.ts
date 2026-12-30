@@ -215,7 +215,7 @@ ${lines.map((line) => `        ${line}`).join("\n")}
 }
 
 export function validateGraph(graph: PipelineGraph) {
-  if (!graph || !Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) throw new Error("Invalid pipeline graph.");
+  if (!graph || !Array.isArray(graph.nodes) || !Array.isArray(graph.edges) || typeof graph.runtime !== "string" || typeof graph.environment !== "string") throw new Error("Invalid pipeline graph.");
   if (graph.nodes.length < 1 || graph.nodes.length > 100) throw new Error("Pipeline must contain between 1 and 100 stages.");
   const allowed = new Set<PipelineStageType>(["trigger","source","build","test","quality","security","image","deploy","helm","gitops","verify","approval","notify","rollback"]);
   const ids = new Set<string>();

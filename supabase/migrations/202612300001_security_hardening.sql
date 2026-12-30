@@ -100,7 +100,7 @@ begin
   return query
   with picked as (
     select id from public.agent_commands
-    where cluster_id = p_cluster_id and status = 'queued'
+    where cluster_id = p_cluster_id and (status = 'queued' or (status = 'leased' and lease_expires_at < now()))
     order by created_at
     for update skip locked
     limit greatest(1, least(coalesce(p_limit, 5), 20))

@@ -7,7 +7,7 @@ export async function POST(request: Request) {
   const controlPlane = new URL(request.url).origin;
   const image = process.env.TEKFORGE_AGENT_IMAGE || "ghcr.io/konthamvinay4-stack/tekforge-agent:latest";
   if (!/^[a-zA-Z0-9./:_-]+$/.test(image)) return NextResponse.json({ error: "Invalid agent image configuration." }, { status: 500 });
-  const token = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "").trim();
+  const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
   const lines = [
     "apiVersion: v1", "kind: Namespace", "metadata:", "  name: tekforge-system", "---",
     "apiVersion: v1", "kind: ServiceAccount", "metadata:", "  name: tekforge-agent", "  namespace: tekforge-system", "---",
@@ -28,5 +28,5 @@ export async function POST(request: Request) {
     "        - name: TEKFORGE_EXECUTION_NAMESPACE", "          value: \"tekforge\"",
     "        securityContext:", "          allowPrivilegeEscalation: false", "          readOnlyRootFilesystem: true", "          runAsNonRoot: true", "          runAsUser: 1000", "          runAsGroup: 1000", "          capabilities:", "            drop: [\"ALL\"]"
   ];
-  return new Response(lines.join("\\n"), { headers: { "Content-Type": "text/yaml; charset=utf-8", "Cache-Control": "no-store", "Pragma": "no-cache" } });
+  return new Response(lines.join("\n"), { headers: { "Content-Type": "text/yaml; charset=utf-8", "Cache-Control": "no-store", "Pragma": "no-cache" } });
 }

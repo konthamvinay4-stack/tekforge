@@ -5,7 +5,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 export async function POST(request: Request) {
   const auth = await requireUser();
-  if (auth.response || !auth.user) return auth.response;
+  if (auth.response) return auth.response;
+  if (!auth.user) return NextResponse.json({ error: "Authentication required." }, { status: 401 });
   try {
     const body = await request.json();
     const name = String(body.name || "").trim();

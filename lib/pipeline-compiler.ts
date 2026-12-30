@@ -215,25 +215,72 @@ ${lines.map((line) => `        ${line}`).join("\n")}
 }
 
 export function validateGraph(graph: PipelineGraph) {
-  if (!graph.nodes.length) throw new Error("Pipeline must contain at least one stage.");
+  if (!graph || !Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) throw new Error("Invalid pipeline graph.");
+  if (graph.nodes.length < 1 || graph.nodes.length > 100) throw new Error("Pipeline must contain between 1 and 100 stages.");
+  const allowed = new Set<PipelineStageType>(["trigger","source","build","test","quality","security","image","deploy","helm","gitops","verify","approval","notify","rollback"]);
   const ids = new Set<string>();
+  const normalized = new Set<string>();
+  const byId = new Map<string, PipelineGraph["nodes"][number]>();
   for (const node of graph.nodes) {
+    if (!node || typeof node.id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$/.test(node.id)) throw new Error("Stage IDs must be 1–63 safe alphanumeric, underscore or hyphen characters.");
     if (ids.has(node.id)) throw new Error(`Duplicate stage id: ${node.id}`);
     ids.add(node.id);
-    if (!node.type) throw new Error(`Stage ${node.id} has no type.`);
-    if ((node.type === "quality") && !node.config?.tool) throw new Error(`Code Quality stage ${node.id} requires an integration tool.`);
-    if ((node.type === "test") && !node.config?.tool && !node.config?.testCommand) throw new Error(`Test stage ${node.id} requires a test tool or command.`);
+    const safe = safeName(node.id);
+    if (normalized.has(safe)) throw new Error(`Stage IDs collide after Kubernetes normalization: ${node.id}`);
+    normalized.add(safe);
+    byId.set(node.id, node);
+    if (!allowed.has(node.type)) throw new Error(`Unsupported stage type: ${String(node.type)}`);
+    if (typeof node.config !== "undefined" && (!node.config || typeof node.config !== "object" || Array.isArray(node.config))) throw new Error(`Invalid configuration for stage ${node.id}.`);
+    const config = node.config || {};
+    for (const [key, value] of Object.entries(config)) {
+      if (typeof value === "string" && (value.length > 4096 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value))) throw new Error(`Invalid value for ${key} in stage ${node.id}.`);
+    }
+    if (config.manifestPath !== undefined) {
+      const path = String(config.manifestPath);
+      if (path.startsWith("/") || path.split(/[\\/]/).some((part) => part === "..") || !/^[A-Za-z0-9._/-]+$/.test(path)) throw new Error(`Unsafe manifest path in stage ${node.id}.`);
+    }
+    if (config.image !== undefined && !/^[a-zA-Z0-9][a-zA-Z0-9./:_-]{0,254}$/.test(String(config.image))) throw new Error(`Invalid image repository in stage ${node.id}.`);
+    if (config.tag !== undefined && !/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/.test(String(config.tag))) throw new Error(`Invalid image tag in stage ${node.id}.`);
+    if (config.namespace !== undefined && !/^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/.test(String(config.namespace))) throw new Error(`Invalid Kubernetes namespace in stage ${node.id}.`);
+    if (node.type === "quality" && !config.tool) throw new Error(`Code Quality stage ${node.id} requires an integration tool.`);
+    if (node.type === "test" && !config.tool && !config.testCommand) throw new Error(`Test stage ${node.id} requires a test tool or command.`);
+    if (config.serverUrl !== undefined) {
+      let parsed: URL;
+      try { parsed = new URL(String(config.serverUrl)); } catch { throw new Error(`Invalid server URL in stage ${node.id}.`); }
+      if (parsed.protocol !== "https:" && parsed.hostname !== "localhost" && parsed.hostname !== "127.0.0.1") throw new Error("Integration endpoints must use HTTPS outside localhost.");
+    }
+    if (config.endpoint !== undefined) {
+      let parsed: URL;
+      try { parsed = new URL(String(config.endpoint)); } catch { throw new Error(`Invalid endpoint in stage ${node.id}.`); }
+      if (parsed.protocol !== "https:" && parsed.hostname !== "localhost" && parsed.hostname !== "127.0.0.1") throw new Error("Verification endpoints must use HTTPS outside localhost.");
+    }
   }
+  if (graph.edges.length > 500) throw new Error("Pipeline has too many dependency edges.");
+  const adjacency = new Map<string, string[]>();
+  const indegree = new Map<string, number>();
+  for (const id of ids) { adjacency.set(id, []); indegree.set(id, 0); }
+  const edgeSet = new Set<string>();
   for (const edge of graph.edges) {
-    if (!ids.has(edge.from) || !ids.has(edge.to)) throw new Error(`Invalid dependency: ${edge.from} → ${edge.to}`);
-    if (edge.from === edge.to) throw new Error(`Stage cannot depend on itself: ${edge.from}`);
+    if (!edge || !ids.has(edge.from) || !ids.has(edge.to) || edge.from === edge.to) throw new Error("Pipeline contains an invalid dependency edge.");
+    const key = edge.from + "->" + edge.to;
+    if (edgeSet.has(key)) throw new Error("Pipeline contains duplicate dependency edges.");
+    edgeSet.add(key);
+    adjacency.get(edge.from)!.push(edge.to);
+    indegree.set(edge.to, (indegree.get(edge.to) || 0) + 1);
   }
   if (graph.nodes.length > 1 && graph.edges.length === 0) throw new Error("Pipeline needs at least one dependency edge.");
-  if (graph.nodes.length > 1) {
-    const incoming = new Set(graph.edges.map((edge) => edge.to));
-    const roots = graph.nodes.filter((node) => !incoming.has(node.id));
-    if (!roots.length) throw new Error("Pipeline graph contains a cycle or has no starting stage.");
+  const queue = [...ids].filter((id) => indegree.get(id) === 0);
+  let visited = 0;
+  while (queue.length) {
+    const id = queue.shift()!;
+    visited++;
+    for (const next of adjacency.get(id) || []) {
+      const remaining = (indegree.get(next) || 0) - 1;
+      indegree.set(next, remaining);
+      if (remaining === 0) queue.push(next);
+    }
   }
+  if (visited !== graph.nodes.length) throw new Error("Pipeline graph contains a dependency cycle.");
 }
 
 export function compileToTekton(graph: PipelineGraph, pipelineName = "tekforge-generated") {

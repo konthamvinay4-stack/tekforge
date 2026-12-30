@@ -38,7 +38,7 @@ export default function AgentsPage() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to create installation");
       setToken(data.token);
-      const manifestResponse = await fetch("/api/agent/manifest?token=" + encodeURIComponent(data.token), { cache: "no-store" });
+      const manifestResponse = await fetch("/api/agent/manifest", { method: "POST", headers: { Authorization: "Bearer " + data.token }, cache: "no-store" });
       if (!manifestResponse.ok) throw new Error(await manifestResponse.text());
       setManifest(await manifestResponse.text());
       setMessage("Installation bundle generated. Apply it to the target Kubernetes cluster.");
@@ -46,7 +46,7 @@ export default function AgentsPage() {
     finally { setBusy(false); }
   }
 
-  const command = token ? `curl -fsSL "${window.location.origin}/api/agent/manifest?token=${token}" | kubectl apply -f -` : "";
+  const command = token ? "Save the generated manifest as tekforge-agent.yaml, then run: kubectl apply -f tekforge-agent.yaml" : "";
 
   return (
     <main style={{ minHeight: "100vh", background: "#f7f8fa", color: "#101828", fontFamily: "Inter, system-ui, sans-serif" }}>

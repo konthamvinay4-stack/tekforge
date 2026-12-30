@@ -1,45 +1,29 @@
 import { NextResponse } from "next/server";
-import { createHmac, timingSafeEqual } from "node:crypto";
-import { createAdminClient } from "@/lib/supabase/admin";
-
-function secret() { return process.env.TEKFORGE_AGENT_SIGNING_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY || "development-only-change-me"; }
-function valid(request: Request) {
-  const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
-  const [payload, signature] = token.split(".");
-  if (!payload || !signature) return null;
-  const expected = createHmac("sha256", secret()).update(payload).digest("base64url");
-  if (signature.length !== expected.length || !timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) return null;
-  try { const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")); return Date.now() <= Number(data.expiresAt) ? data : null; } catch { return null; }
-}
+import { authenticateAgent } from "@/lib/agent/auth";
 
 export async function POST(request: Request) {
-  const claims = valid(request);
-  if (!claims) return NextResponse.json({ error: "Invalid or expired agent token." }, { status: 401 });
+  const agent = await authenticateAgent(request);
+  if (!agent) return NextResponse.json({ error: "Invalid, expired or revoked agent credential." }, { status: 401 });
   try {
     const body = await request.json();
-    if (!body.commandId || !body.status) return NextResponse.json({ error: "commandId and status are required." }, { status: 400 });
-
-    const admin = createAdminClient();
-    const { data: command, error: commandReadError } = await admin.from("agent_commands")
-      .select("id,cluster_id,type,payload").eq("id", body.commandId).single();
-    if (commandReadError || !command) return NextResponse.json({ error: "Command not found." }, { status: 404 });
-    if (command.cluster_id !== claims.clusterId) return NextResponse.json({ error: "Command does not belong to this agent." }, { status: 403 });
-
-    const { error } = await admin.from("agent_commands").update({
-      status: body.status, result: body.result ?? null, error: body.error ?? null, completed_at: new Date().toISOString()
-    }).eq("id", body.commandId).eq("status", "leased");
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-
+    if (typeof body.commandId !== "string" || !["completed", "failed"].includes(body.status)) return NextResponse.json({ error: "Invalid command result." }, { status: 400 });
+    const result = body.result && typeof body.result === "object" ? body.result as Record<string, any> : null;
+    const errorText = typeof body.error === "string" ? body.error.slice(0, 2000) : null;
+    const { data: command, error } = await agent.admin.from("agent_commands")
+      .update({ status: body.status, result, error: errorText, completed_at: new Date().toISOString() })
+      .eq("id", body.commandId).eq("cluster_id", agent.cluster.id).eq("status", "leased")
+      .select("id,type,payload").maybeSingle();
+    if (error) return NextResponse.json({ error: "Unable to update command result." }, { status: 500 });
+    if (!command) return NextResponse.json({ error: "Command not found, not leased, or owned by another cluster." }, { status: 404 });
     const pipelineRunId = command.payload?.pipelineRunId;
-    const resourceName = body.result?.resource?.metadata?.name;
+    const resourceName = typeof result?.resource?.metadata?.name === "string" ? result.resource.metadata.name : null;
     if (pipelineRunId && command.type === "create-pipelinerun") {
-      await admin.from("pipeline_runs").update({
+      await agent.admin.from("pipeline_runs").update({
         status: body.status === "completed" && resourceName ? "running" : "failed",
-        tekton_pipeline_run_name: resourceName || null,
-        started_at: body.status === "completed" && resourceName ? new Date().toISOString() : null,
-        finished_at: body.status === "failed" ? new Date().toISOString() : null,
+        tekton_pipeline_run_name: resourceName, started_at: body.status === "completed" && resourceName ? new Date().toISOString() : null,
+        finished_at: body.status === "failed" || !resourceName ? new Date().toISOString() : null,
       }).eq("id", pipelineRunId);
     }
     return NextResponse.json({ ok: true });
-  } catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Unable to update command" }, { status: 400 }); }
+  } catch { return NextResponse.json({ error: "Invalid command result payload." }, { status: 400 }); }
 }

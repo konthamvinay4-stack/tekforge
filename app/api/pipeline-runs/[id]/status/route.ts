@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getPipelineRun } from "@/lib/tekton/client";
 
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
@@ -28,10 +29,13 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     }
 
     if (!existing || existing.status === "completed" || existing.status === "failed") {
-      await supabase.from("agent_commands").insert({
+      const { data: cluster } = await supabase.from("agent_clusters").select("id").eq("id", run.cluster_id).maybeSingle();
+      if (!cluster) return NextResponse.json({ error: "Cluster not found or access denied." }, { status: 404 });
+      const admin = createAdminClient();
+      await admin.from("agent_commands").insert({
         cluster_id: run.cluster_id,
         type: "get-pipelinerun",
-        payload: { pipelineRunId: id, namespace: process.env.TEKFORGE_TEKTON_NAMESPACE || "tekforge", name: run.tekton_pipeline_run_name },
+        payload: { pipelineRunId: id, namespace: "tekforge", name: run.tekton_pipeline_run_name },
         status: "queued",
       });
     }

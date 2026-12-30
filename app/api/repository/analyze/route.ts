@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireUser } from "@/lib/auth/require-user";
 
 type GithubEntry = { name: string; path: string; type: "file" | "dir"; size?: number };
 
@@ -93,6 +94,9 @@ function stages(runtime: string, hasDockerfile: boolean, hasTests: boolean, kube
 }
 
 export async function POST(request: Request) {
+  const auth = await requireUser();
+  if (auth.response) return auth.response;
+  if (!auth.user) return NextResponse.json({ error: "Authentication required." }, { status: 401 });
   try {
     const body = await request.json();
     const repositoryUrl = String(body.repositoryUrl ?? "").trim();

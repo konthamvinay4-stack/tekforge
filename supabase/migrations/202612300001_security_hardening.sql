@@ -114,3 +114,27 @@ end;
 $$;
 revoke all on function public.claim_agent_commands(uuid, integer) from public, anon, authenticated;
 grant execute on function public.claim_agent_commands(uuid, integer) to service_role;
+
+ 
+create or replace function public.rotate_agent_token(p_old_hash text, p_new_hash text, p_expires_at timestamptz)
+returns uuid
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare v_cluster_id uuid;
+begin
+  update public.agent_tokens
+  set revoked_at = now()
+  where token_hash = p_old_hash and revoked_at is null and expires_at > now()
+  returning cluster_id into v_cluster_id;
+  if v_cluster_id is null then
+    raise exception 'Agent credential is invalid, expired or already rotated';
+  end if;
+  insert into public.agent_tokens(cluster_id, token_hash, expires_at)
+  values (v_cluster_id, p_new_hash, p_expires_at);
+  return v_cluster_id;
+end;
+$$;
+revoke all on function public.rotate_agent_token(text, text, timestamptz) from public, anon, authenticated;
+grant execute on function public.rotate_agent_token(text, text, timestamptz) to service_role;

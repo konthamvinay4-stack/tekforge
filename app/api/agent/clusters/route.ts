@@ -3,7 +3,8 @@ import { requireUser } from "@/lib/auth/require-user";
 
 export async function GET() {
   const auth = await requireUser();
-  if (auth.response || !auth.user) return auth.response;
+  if (auth.response) return auth.response;
+  if (!auth.user) return NextResponse.json({ error: "Authentication required." }, { status: 401 });
   const { data, error } = await auth.supabase.from("agent_clusters")
     .select("id,name,provider,status,kubernetes_version,nodes,pods,namespaces,tekton,last_heartbeat,metadata,created_at,updated_at")
     .eq("owner_id", auth.user.id).order("created_at", { ascending: false });

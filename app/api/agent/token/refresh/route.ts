@@ -8,12 +8,9 @@ export async function POST(request: Request) {
   const token = randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
   const tokenHash = createHash("sha256").update(token).digest("hex");
-  const { error: insertError } = await agent.admin.from("agent_tokens").insert({ cluster_id: agent.cluster.id, token_hash: tokenHash, expires_at: expiresAt });
-  if (insertError) return NextResponse.json({ error: "Unable to rotate agent credential." }, { status: 500 });
-  const { error: revokeError } = await agent.admin.from("agent_tokens").update({ revoked_at: new Date().toISOString() }).eq("id", agent.credential.id).is("revoked_at", null);
-  if (revokeError) {
-    await agent.admin.from("agent_tokens").delete().eq("token_hash", tokenHash);
-    return NextResponse.json({ error: "Credential rotation failed; retry with the current token." }, { status: 500 });
-  }
+  const { error } = await agent.admin.rpc("rotate_agent_token", {
+    p_old_hash: agent.tokenHash, p_new_hash: tokenHash, p_expires_at: expiresAt,
+  });
+  if (error) return NextResponse.json({ error: "Unable to rotate agent credential." }, { status: 401 });
   return NextResponse.json({ token, expiresAt }, { headers: { "Cache-Control": "no-store" } });
 }

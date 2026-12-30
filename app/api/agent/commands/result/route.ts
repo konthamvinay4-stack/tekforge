@@ -7,7 +7,7 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     if (typeof body.commandId !== "string" || !["completed", "failed"].includes(body.status)) return NextResponse.json({ error: "Invalid command result." }, { status: 400 });
-    const result = body.result && typeof body.result === "object" ? body.result : null;
+    const result = body.result && typeof body.result === "object" ? body.result as Record<string, any> : null;
     const errorText = typeof body.error === "string" ? body.error.slice(0, 2000) : null;
     const { data: command, error } = await agent.admin.from("agent_commands")
       .update({ status: body.status, result, error: errorText, completed_at: new Date().toISOString() })

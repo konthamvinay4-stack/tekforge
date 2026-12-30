@@ -8,7 +8,7 @@ export async function POST(request: Request) {
     if (!body.pipelineId || !body.clusterId) return NextResponse.json({ error: "pipelineId and clusterId are required." }, { status: 400 });
     const supabase = await createClient();
     const { data: pipeline, error: pipelineError } = await supabase.from("pipelines")
-      .select("id,name,tekton_pipeline_name,spec,applications(repository_url,default_branch,image_repository)")
+      .select("id,name,tekton_pipeline_name,spec,applications(project_id,repository_url,default_branch,image_repository)")
       .eq("id", body.pipelineId).single();
     if (pipelineError || !pipeline) return NextResponse.json({ error: "Pipeline not found." }, { status: 404 });
     const { data: cluster } = await supabase.from("agent_clusters").select("id").eq("id", body.clusterId).maybeSingle();
@@ -17,6 +17,10 @@ export async function POST(request: Request) {
     if (namespace !== "tekforge") return NextResponse.json({ error: "Execution is restricted to the tekforge namespace." }, { status: 400 });
     const application = Array.isArray(pipeline.applications) ? pipeline.applications[0] : pipeline.applications;
     if (!application?.repository_url) return NextResponse.json({ error: "Pipeline application does not have a repository URL." }, { status: 400 });
+    if (body.environmentId) {
+      const { data: environment } = await supabase.from("environments").select("id,project_id").eq("id", body.environmentId).maybeSingle();
+      if (!environment || environment.project_id !== application.project_id) return NextResponse.json({ error: "Environment does not belong to this application project." }, { status: 403 });
+    }
     const pipelineName = (pipeline.tekton_pipeline_name || pipeline.name).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "tekforge-pipeline";
     const runName = `tekforge-${Date.now()}`;
     const params = [
